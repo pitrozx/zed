@@ -64,6 +64,40 @@ Zed shells out to the `ssh` on your path, and so it will inherit any configurati
 }
 ```
 
+You can also control how Zed probes the remote server for liveness using two
+optional per-connection settings. These are supported for both SSH and WSL
+connections and are useful when operating over flaky networks or exotic hosts:
+
+- `skip_heartbeat` (boolean): when `true`, Zed will not run the periodic
+  heartbeat/ping loop for that connection. Use this when ICMP/SSH pinging is
+  unreliable for the host and you prefer manual reconnects.
+- `heartbeat_timeout_secs` (integer): override the default ping/resync timeout
+  (in seconds) used for this connection. If omitted, Zed uses a sensible
+  default (5s) for ping/resync operations.
+
+Example:
+
+```json [settings]
+{
+  "ssh_connections": [
+    {
+      "host": "192.168.1.10",
+      "projects": [{ "paths": ["~/code/zed/zed"] }],
+      "skip_heartbeat": true,
+      "heartbeat_timeout_secs": 10
+    }
+  ]
+}
+```
+
+Notes:
+
+- These options are per-connection and do not change global defaults for other
+  machines.
+- If you set `skip_heartbeat: true` Zed will not send periodic pings for that
+  connection; Zed will still attempt normal reconnect logic when the proxy
+  process exits.
+
 There are two additional Zed-specific options per connection, `upload_binary_over_ssh` and `nickname`:
 
 ```json [settings]

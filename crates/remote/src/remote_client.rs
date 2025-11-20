@@ -386,7 +386,13 @@ impl RemoteClient {
                     }
                 }
                 let multiplex_task = Self::monitor(this.downgrade(), io_task, cx);
-                if let Err(error) = client.ping(HEARTBEAT_TIMEOUT).await {
+                // Use per-connection heartbeat timeout if configured.
+                let hb_timeout = match this.read_with(cx, |this, _| Ok(this.connection_options.heartbeat_timeout())) {
+                    Ok(t) => t,
+                    Err(_) => HEARTBEAT_TIMEOUT,
+                };
+
+                if let Err(error) = client.ping(hb_timeout).await {
                     log::error!("failed to establish connection: {}", error);
                     return Err(error);
                 }
@@ -582,7 +588,10 @@ impl RemoteClient {
             let multiplex_task = Self::monitor(this.clone(), io_task, cx);
             client.reconnect(incoming_rx, outgoing_tx, cx);
 
-            if let Err(error) = client.resync(HEARTBEAT_TIMEOUT).await {
+            // use the connection options' heartbeat timeout when resyncing
+            let connection_opts = connection_options.clone();
+            let resync_timeout = connection_opts.heartbeat_timeout();
+            if let Err(error) = client.resync(resync_timeout).await {
                 failed!(error, attempts, ssh_connection, delegate);
             };
 
@@ -650,6 +659,16 @@ impl RemoteClient {
             return Task::ready(Err(anyhow!("SshRemoteClient lost")));
         };
 
+        // If the connection opts request skipping heartbeat, don't start the
+        // heartbeat loop.
+        let skip = this
+            .read_with(cx, |this, _| Ok(this.connection_options.skip_heartbeat()))
+            .unwrap_or(false);
+        if skip {
+            log::debug!("skipping heartbeat for connection");
+            return Task::ready(Ok(()));
+        }
+
         cx.spawn(async move |cx| {
             let mut missed_heartbeats = 0;
 
@@ -678,7 +697,7 @@ impl RemoteClient {
                             _ = connection_activity_rx.next().fuse() => {
                                 Ok(())
                             }
-                            ping_result = client.ping(HEARTBEAT_TIMEOUT).fuse() => {
+                                ping_result = client.ping(this.read_with(cx, |this, _| Ok(this.connection_options.heartbeat_timeout())).unwrap_or(HEARTBEAT_TIMEOUT)).fuse() => {
                                 ping_result
                             }
                         };
@@ -1068,6 +1087,26 @@ impl ConnectionPool {
 pub enum RemoteConnectionOptions {
     Ssh(SshConnectionOptions),
     Wsl(WslConnectionOptions),
+}
+
+impl RemoteConnectionOptions {
+    /// Effective heartbeat timeout to use for this connection.
+    pub fn heartbeat_timeout(&self) -> Duration {
+        match self {
+            RemoteConnectionOptions::Ssh(opts) =>
+                opts.heartbeat_timeout_secs.map(Duration::from_secs).unwrap_or(HEARTBEAT_TIMEOUT),
+            RemoteConnectionOptions::Wsl(opts) =>
+                opts.heartbeat_timeout_secs.map(Duration::from_secs).unwrap_or(HEARTBEAT_TIMEOUT),
+        }
+    }
+
+    /// Whether heartbeat should be skipped for this connection.
+    pub fn skip_heartbeat(&self) -> bool {
+        match self {
+            RemoteConnectionOptions::Ssh(opts) => opts.skip_heartbeat.unwrap_or(false),
+            RemoteConnectionOptions::Wsl(opts) => opts.skip_heartbeat.unwrap_or(false),
+        }
+    }
 }
 
 impl RemoteConnectionOptions {

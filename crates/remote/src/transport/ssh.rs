@@ -55,6 +55,10 @@ pub struct SshConnectionOptions {
 
     pub nickname: Option<String>,
     pub upload_binary_over_ssh: bool,
+    // Optional per-connection heartbeat settings. If `None`, the defaults from
+    // `remote_client.rs` constants are used.
+    pub skip_heartbeat: Option<bool>,
+    pub heartbeat_timeout_secs: Option<u64>,
 }
 
 impl From<settings::SshConnection> for SshConnectionOptions {
@@ -68,6 +72,8 @@ impl From<settings::SshConnection> for SshConnectionOptions {
             nickname: val.nickname,
             upload_binary_over_ssh: val.upload_binary_over_ssh.unwrap_or_default(),
             port_forwards: val.port_forwards,
+            skip_heartbeat: None,
+            heartbeat_timeout_secs: None,
         }
     }
 }

@@ -29,6 +29,14 @@ use util::{
 pub struct WslConnectionOptions {
     pub distro_name: String,
     pub user: Option<String>,
+    /// Optional: skip sending / waiting for heartbeats for this connection
+    /// (useful for environments where pinging the remote is unreliable).
+    #[serde(default)]
+    pub skip_heartbeat: Option<bool>,
+    /// Optional heartbeat timeout in seconds. If not set, the code-wide
+    /// default `HEARTBEAT_TIMEOUT` is used.
+    #[serde(default)]
+    pub heartbeat_timeout_secs: Option<u64>,
 }
 
 impl From<settings::WslConnection> for WslConnectionOptions {
